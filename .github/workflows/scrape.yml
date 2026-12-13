@@ -1,0 +1,56 @@
+name: Daily scrape
+
+on:
+  schedule:
+    - cron: "0 6 * * *"   # every day 10:00 Tbilisi time
+  workflow_dispatch:       # "Run workflow" button
+
+permissions:
+  contents: write          # to commit data/jobs.csv
+
+concurrency:
+  group: scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e .
+
+      # The SQLite file keeps history (first_seen / last_seen) between runs.
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/jobs.db
+          key: jobs-db-${{ github.run_id }}
+          restore-keys: jobs-db-
+
+      - name: Scrape jobs.ge
+        run: python -m jobscraper scrape --keyword python | tee new-python-jobs.txt
+
+      - name: Export open postings
+        run: python -m jobscraper export
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data/jobs.db
+          key: jobs-db-${{ github.run_id }}
+
+      - name: Summary
+        run: |
+          echo "### New postings with 'python' in the title" >> "$GITHUB_STEP_SUMMARY"
+          if [ -s new-python-jobs.txt ]; then cat new-python-jobs.txt >> "$GITHUB_STEP_SUMMARY"; else echo "none today" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Commit CSV if it changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/jobs.csv
+          git diff --cached --quiet || git commit -m "data: daily snapshot $(date -u +%F)"
+          git push

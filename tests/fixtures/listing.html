@@ -1,0 +1,47 @@
+<html><head><meta charset="utf-8"></head><body>
+<table id="job_list_table">
+  <tr><td></td><td>დასახელება</td><td></td><td>მომწოდებელი</td><td>გამოქვეყნდა</td><td>ბოლო ვადა</td></tr>
+  <tr>
+    <td><button type="button" id="1001" class="fav unstar">&#9733;</button></td>
+    <td>
+      <a href="/ge/?view=jobs&id=1001" class="vip">დეველოპერი - Python / AI Automation</a>
+      <a href="/ge/?view=jobs&id=1001" target="_blank" class="ico-ext"><svg></svg></a>
+      <span class="badge badge-new">NEW</span>
+      <span class="badge-salary">$$</span>
+    </td>
+    <td><span></span></td>
+    <td><a href="/ge/?view=client&client=example">
+        Example Data
+    </a></td>
+    <td>12 დეკემბერი</td>
+    <td class="nowrap">
+        12 იანვარი
+    </td>
+  </tr>
+  <tr>
+    <td><button type="button" id="1002" class="fav unstar">&#9733;</button></td>
+    <td><a href="/ge/?view=jobs&id=1002">ბუღალტერი</a></td>
+    <td></td>
+    <td>კერძო პირი</td>
+    <td>3 დეკემბერი</td>
+    <td>20 დეკემბერი</td>
+  </tr>
+  <!-- the same post again (VIP block at the top of the real page) -->
+  <tr>
+    <td></td>
+    <td><a href="/ge/?view=jobs&id=1001" class="vip">დეველოპერი - Python / AI Automation</a></td>
+    <td></td>
+    <td><a href="/ge/?view=client&client=example">Example Data</a></td>
+    <td>12 დეკემბერი</td>
+    <td>12 იანვარი</td>
+  </tr>
+  <!-- broken / unrelated rows must be skipped -->
+  <tr><td colspan="6">რეკლამა</td></tr>
+  <tr><td></td><td><a href="/ge/?view=client&client=x">no job id</a></td><td></td><td></td><td></td><td></td></tr>
+  <tr>
+    <td></td><td><a href="/ge/?view=jobs&id=1003">Junior .NET Developer</a></td><td></td>
+    <td><a href="/ge/?view=client&client=y">Y Tech</a></td>
+    <td>ხვალ</td><td></td>
+  </tr>
+</table>
+</body></html>

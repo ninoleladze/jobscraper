@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 from .fetcher import FetchError, PoliteFetcher
 from .matcher import SKILLS, Profile, rank, unreadable_it_jobs
@@ -80,24 +81,37 @@ def cmd_match(args: argparse.Namespace) -> int:
     if args.top:
         matches = matches[: args.top]
 
+    since = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds")
+    first_seen = {r["id"]: r["first_seen"] for r in rows}
+    lines: list[str] = []
+    if args.out:
+        lines.append(f"Updated {datetime.now():%Y-%m-%d %H:%M}\n")
     for m in matches:
         salary = " $$" if m.has_salary else ""
-        print(f"{m.score:3d}%  {m.title} | {m.company or '-'} | until {m.deadline or '?'}{salary}")
-        print(f"      + {', '.join(m.matched)}")
+        new = "  NEW" if first_seen.get(m.job_id, "") >= since else ""
+        lines.append(f"{m.score:3d}%  {m.title} | {m.company or '-'} | until {m.deadline or '?'}{salary}{new}")
+        lines.append(f"      + {', '.join(m.matched)}")
         if m.missing:
-            print(f"      - {', '.join(m.missing)}")
+            lines.append(f"      - {', '.join(m.missing)}")
         if m.too_senior:
-            print(f"      ! asks for {m.years}+ years of experience")
-        print(f"      {m.url}\n")
+            lines.append(f"      ! asks for {m.years}+ years of experience")
+        lines.append(f"      {m.url}\n")
     unclear = [r for r in unreadable_it_jobs(rows) if r["id"] not in {m.job_id for m in matches}]
     if unclear:
-        print("Look like IT jobs, but the text is a link or an image - check them yourself:")
+        lines.append("Look like IT jobs, but the text is a link or an image - check them yourself:")
         for r in unclear:
-            print(f"      {r['title']} | {r['company'] or '-'} | until {r['deadline'] or '?'}\n      {r['url']}")
-        print()
-    print(f"{len(matches)} matching posting(s) out of {len(rows)} read")
+            lines.append(f"      {r['title']} | {r['company'] or '-'} | until {r['deadline'] or '?'}\n      {r['url']}")
+        lines.append("")
+    lines.append(f"{len(matches)} matching posting(s) out of {len(rows)} read")
     if unread:
-        print(f"({unread} open posting(s) not read yet - run `jobscraper details`)")
+        lines.append(f"({unread} open posting(s) not read yet - run `jobscraper details`)")
+
+    text = "\n".join(lines) + "\n"
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        log.info("wrote %d match(es) to %s", len(matches), args.out)
+    else:
+        print(text, end="")
     return 0
 
 
@@ -149,6 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--profile", default="profile.toml")
     s.add_argument("--min", type=int, default=0, help="hide matches below this score (0-100)")
     s.add_argument("--top", type=int, default=0, help="show only the best N")
+    s.add_argument("--out", help="write the result to this file instead of the screen")
     s.set_defaults(func=cmd_match)
 
     s = sub.add_parser("skills", help="list the skill names a profile can use")

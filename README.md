@@ -78,7 +78,14 @@ jobscraper details              # read descriptions (5 s per page, first run ~25
 cp profile.example.toml profile.toml   # then list your own skills
 jobscraper match --top 10       # best matches first
 jobscraper export               # data/jobs.csv
-pytest                          # 61 tests
+pytest                          # 63 tests
+```
+
+Every evening on Windows (your profile stays on your PC, so matching runs locally):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-task.ps1 -At 21:00
+# result: data\matches.txt (postings first seen in the last 24 h are marked NEW), log: data\daily.log
 ```
 
 With Docker:
@@ -98,6 +105,7 @@ src/jobscraper/
   storage.py   SQLite schema (+ migration), upsert, search, CSV export
   matcher.py   skill catalogue, profile, matched/missing, years of experience, ranking
   cli.py       argparse commands
+scripts/       run-daily.ps1 + install-task.ps1 (Windows scheduled task)
 tests/         pytest: parser and job page (HTML fixtures), storage, matcher, fetcher (fake HTTP session)
 .github/workflows/
   ci.yml       ruff + pytest on Python 3.11 and 3.13

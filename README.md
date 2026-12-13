@@ -1,94 +1,107 @@
 # JobScraper
 
-[![CI](https://github.com/ninoleladze/JobScraper/actions/workflows/ci.yml/badge.svg)](https://github.com/ninoleladze/JobScraper/actions/workflows/ci.yml)
-[![Daily scrape](https://github.com/ninoleladze/JobScraper/actions/workflows/scrape.yml/badge.svg)](https://github.com/ninoleladze/JobScraper/actions/workflows/scrape.yml)
+[![CI](https://github.com/ninoleladze/jobscraper/actions/workflows/ci.yml/badge.svg)](https://github.com/ninoleladze/jobscraper/actions/workflows/ci.yml)
+[![Daily scrape](https://github.com/ninoleladze/jobscraper/actions/workflows/scrape.yml/badge.svg)](https://github.com/ninoleladze/jobscraper/actions/workflows/scrape.yml)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue)
 
-A small Python tool that collects job postings from [jobs.ge](https://jobs.ge), stores them in SQLite,
-lets you search them from the command line and **ranks them against your own skill profile**, showing
-which requirements you meet and which you don't. A GitHub Actions job runs it every morning and
-commits a CSV of all open postings to [`data/jobs.csv`](data/jobs.csv).
+**Finds the job postings on [jobs.ge](https://jobs.ge) that fit your skills, and tells you why.**
 
-```text
-$ jobscraper scrape --keyword developer
-INFO parsed 310 jobs, 12 new, 1544 in database
-NEW  Junior Backend Developer | Example LLC | until 2027-01-10 | https://jobs.ge/ge/?view=jobs&id=...
-
-$ jobscraper search developer --salary
-2027-01-10  $$  Junior Backend Developer | Example LLC
-            https://jobs.ge/ge/?view=jobs&id=...
-```
-
-*(example output; company and numbers are illustrative)*
-
-Matching against a profile (`profile.toml`):
+jobs.ge publishes about 300 postings at a time, most of them outside IT. JobScraper collects them every day,
+reads each posting's full text, compares it with a short list of your skills and shows only the ones that fit,
+best first, with what you have and what you're missing.
 
 ```text
-$ jobscraper match --top 2
- 83%  Junior .NET Developer | Example LLC | until 2027-01-10 $$
+$ jobscraper match
+ 83%  Junior .NET Developer | Example LLC | until 2027-01-10 $$  NEW
       + .NET, C#, Docker, English, PostgreSQL
       - Kubernetes
       ! asks for 2+ years of experience
       https://jobs.ge/ge/?view=jobs&id=...
 
- 67%  Backend Developer | Example Tech | until 2027-01-08
-      + C#, SQL
-      - Java
+ 67%  QA Engineer Intern | Example QA | until 2027-01-11
+      + AI tools, English, JavaScript, OOP/SOLID
+      - Java, QA/Testing
       https://jobs.ge/ge/?view=jobs&id=...
+
+Look like IT jobs, but the text is a link or an image - check them yourself:
+      IT Business Analyst | Example Group | until 2026-12-25
+      https://jobs.ge/ge/?view=jobs&id=...
+
+2 matching posting(s) out of 310 read
 ```
 
-*(example output; companies are illustrative)*
+<sub>Example output; company names are illustrative. `+` you have it · `-` you don't · `!` experience warning ·
+`$$` salary shown · `NEW` first seen in the last 24 hours.</sub>
 
-## Features
+## How matching works
 
-- **Parser**: reads title, company, publish date, deadline and the "salary shown" / "new" badges
-  from the listing table. Rows that don't look like a posting are skipped, not crashed on.
-- **Georgian dates**: `12 იანვარი` → `2027-01-12`. The site shows no year, so the year closest to today
-  is chosen (a January deadline seen in December belongs to next year).
-- **SQLite storage with upsert**: running it again never duplicates a posting. Each row keeps
-  `first_seen` / `last_seen`, so you can tell which postings are new today.
-- **Polite fetching**: own User-Agent, reads `robots.txt` and waits its `Crawl-delay` (5 s on jobs.ge),
-  retries network errors but never retries 4xx responses.
-- **Fails loudly**: if the page parses to 0 jobs (layout changed) the command exits with code 2,
-  so the scheduled run shows up red instead of silently saving nothing.
-- **Descriptions**: `details` opens each posting's page once and stores the text. Image-only postings
-  are marked as read too, so the same page is never downloaded twice.
-  When the Georgian page only says "full text in English", it reads the `/en/` version instead.
-  IT-looking postings whose text is just a link or an image are listed separately to check by hand.
-- **Profile matching**: a catalogue of ~60 skills, each with the ways it is written in postings in English
-  and Georgian (`C#`, `ASP.NET Core`, `პითონი`, `ინგლისური`, `პარსერი`...). Every posting gets
-  *matched* / *missing* skills and a score = matched ÷ mentioned. It also reads "N years of experience"
-  (`2 წლიანი გამოცდილება`, `3+ years`) and warns when that is above your `max_years`.
-  Word boundaries are handled carefully: `Java` ≠ `JavaScript`, `SQL` ≠ `MySQL`, `Go` ≠ `Google`,
-  and the bank's `SWIFT` is not the Swift language. General skills such as English or Excel count towards
-  the score but can't make a sales or finance posting show up on their own.
-- **CLI**: `scrape`, `details`, `match` (`--top`, `--min`), `search` (keyword, `--salary`, `--all`),
-  `skills`, `export` to CSV.
+1. **Your profile** is a small TOML file with the skills you actually have:
 
-## Run it
+   ```toml
+   skills = ["C#", ".NET", "SQL", "PostgreSQL", "Docker", "Git", "Python", "English"]
+   max_years = 1                                   # warn above this
+   exclude_title_words = ["senior", "lead", "უფროსი"]
+   ```
+
+2. **A skill catalogue** (~60 skills) knows how each skill is written in postings, in English and Georgian:
+
+   | Skill | Matches |
+   |---|---|
+   | Python | `Python`, `პითონი`, `პითონის` |
+   | English | `English`, `ინგლისური`, `ინგლისურის ცოდნა` |
+   | Web scraping | `scraping`, `crawler`, `პარსერი`, `ვებპარსინგი` |
+   | ASP.NET Core | `ASP.NET Core`, `ASP.NET MVC`, `ASP.NET Web API` |
+
+3. **For every posting** it finds the skills mentioned in the title and description, then
+
+   - `matched` = mentioned ∩ your skills, `missing` = mentioned − your skills
+   - **score = matched ÷ mentioned**
+   - reads the years of experience asked for (`2 წლიანი გამოცდილება`, `3+ years`) and warns when it's above `max_years`
+   - hides postings with no technical skill in common. English or Excel alone won't bring in a sales job.
+
+**Why not an AI model?** A catalogue is free, fast, works offline and every result can be explained:
+"matched because the text says `ASP.NET Core`". When it gets something wrong, the fix is one pattern plus one test.
+
+## Quick start
 
 ```bash
 python -m venv .venv
-.venv/Scripts/activate          # Windows;  source .venv/bin/activate on Linux/macOS
+.venv\Scripts\activate                 # Linux/macOS: source .venv/bin/activate
 pip install -e ".[dev]"
 
-jobscraper scrape               # download + store  (data/jobs.db)
-jobscraper search python        # search open postings
-jobscraper search --salary      # only postings that show a salary
-jobscraper details              # read descriptions (5 s per page, first run ~25 min)
-cp profile.example.toml profile.toml   # then list your own skills
-jobscraper match --top 10       # best matches first
-jobscraper export               # data/jobs.csv
-pytest                          # 63 tests
+jobscraper scrape                      # collect the listing        -> data/jobs.db
+jobscraper details                     # read each posting's text   (5 s per page; first run ~25 min)
+copy profile.example.toml profile.toml # then list your own skills  (jobscraper skills shows the names)
+jobscraper match                       # postings that fit you, best first
 ```
 
-Every evening on Windows (your profile stays on your PC, so matching runs locally):
+## Commands
+
+| Command | What it does |
+|---|---|
+| `scrape [--keyword python]` | Downloads the listing and stores new postings; prints new ones whose title has the keyword |
+| `details [--limit N]` | Reads the page of every open posting not read yet |
+| `match [--min 50] [--top 10] [--out file]` | Ranks postings against `profile.toml` |
+| `search [word] [--salary] [--all]` | Searches titles and companies; `--all` includes expired postings |
+| `skills` | Lists the skill names a profile can use |
+| `export [--out data/jobs.csv]` | Writes all open postings to CSV |
+
+## Runs by itself
+
+**On GitHub, every morning** ([`scrape.yml`](.github/workflows/scrape.yml)): collects the listing, reads up to 150 new
+descriptions and commits a CSV of all open postings to [`data/jobs.csv`](data/jobs.csv). The SQLite file is kept in
+the Actions cache, so `first_seen` history survives between runs.
+
+**On your PC, every evening**: your profile is git-ignored, so matching runs locally. One command registers a Windows
+scheduled task (if the PC is off at that time, it runs as soon as it's on):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install-task.ps1 -At 21:00
-# result: data\matches.txt (postings first seen in the last 24 h are marked NEW), log: data\daily.log
+# result: data\matches.txt   log: data\daily.log
+# remove: Unregister-ScheduledTask -TaskName JobScraper -Confirm:$false
 ```
 
-With Docker:
+**With Docker:**
 
 ```bash
 docker build -t jobscraper .
@@ -100,38 +113,46 @@ docker run --rm -v "$PWD/data:/app/data" jobscraper search python
 
 ```
 src/jobscraper/
-  fetcher.py   requests + robots.txt + crawl delay + retries
-  parser.py    BeautifulSoup -> Job dataclass, Georgian dates, job page description
-  storage.py   SQLite schema (+ migration), upsert, search, CSV export
-  matcher.py   skill catalogue, profile, matched/missing, years of experience, ranking
-  cli.py       argparse commands
-scripts/       run-daily.ps1 + install-task.ps1 (Windows scheduled task)
-tests/         pytest: parser and job page (HTML fixtures), storage, matcher, fetcher (fake HTTP session)
+  fetcher.py    requests + robots.txt + crawl delay + retries
+  parser.py     listing table -> Job dataclass, Georgian dates, job page text, "full text in English" pages
+  storage.py    SQLite: upsert, first/last seen, descriptions, schema migration, search, CSV
+  matcher.py    skill catalogue, profile, matched/missing, years of experience, ranking
+  cli.py        argparse commands
+scripts/        run-daily.ps1, install-task.ps1   (Windows scheduled task)
+tests/          63 pytest tests + HTML fixtures
 .github/workflows/
-  ci.yml       ruff + pytest on Python 3.11 and 3.13
-  scrape.yml   daily cron: listing + new descriptions; SQLite kept in the Actions cache, commits data/jobs.csv
+  ci.yml        ruff + pytest on Python 3.11 and 3.13
+  scrape.yml    daily cron
 ```
 
-The tests never touch the real site: the parser is tested against a hand-written HTML file with the same
-structure as the real page (including a duplicate row, a broken row and a row without dates), and the fetcher
-against a fake session, so delays and retries are checked without waiting or making requests.
+Details worth knowing:
+
+- **Polite**: its own User-Agent, follows `robots.txt` and its `Crawl-delay` (5 s on jobs.ge), retries network errors
+  but never 4xx. Every page is read once; image-only postings are marked as read so they aren't downloaded again.
+- **Georgian dates**: the site shows `12 იანვარი` with no year, so the year closest to today is chosen. A January deadline
+  seen in December is next year's.
+- **Idempotent**: running anything twice never duplicates a posting (upsert by ID; the page also shows some posts twice).
+- **Fails loudly**: if the listing parses to 0 jobs (the layout changed) `scrape` exits with code 2 and the scheduled run goes red.
+- **Tests never touch the real site**: parsers run against hand-written HTML that mirrors the real pages (duplicate,
+  broken and date-less rows included), and the fetcher against a fake session, so delays and retries are checked without waiting.
 
 ## Working with AI
 
-I used AI tools while building this and checked their output myself. Things I checked or changed along the way:
+I used AI tools while building this and checked their output myself. What I checked or changed along the way:
 
-- The first listing URL I tried returned **410 Gone**, and `/rss/` turned out to serve HTML, not RSS.
-  I checked the real responses with `curl` before writing any parsing code and picked the URL that works (`/ge/`).
-- I read `robots.txt` (it asks for a 5-second crawl delay) and made the fetcher follow it. There's a test for it.
-- The page shows dates without a year. A naive `date(today.year, ...)` would make every January deadline
-  look expired in December, so there are tests for year boundaries and 29 February.
-- The same posting appears twice on the real page (VIP block). The parser removes duplicates by ID, and so does the database.
-- I ran it against the live site and checked the database: 310 postings, no empty company, date or deadline fields.
-- For matching I chose a skill catalogue over sending postings to an AI model: it's free, fast, works offline,
-  and every result can be explained ("matched because the text says `ASP.NET Core`"). The false-positive cases
-  I found (`Java` inside `JavaScript`, `SWIFT` transfers, `Go` inside `Google`) are now tests.
+- **Checked real responses first.** The first listing URL returned `410 Gone` and `/rss/` turned out to serve HTML,
+  so I looked at the actual pages with `curl` before writing any parser.
+- **Ran it on live data and read the results.** That's how I found every problem below. Each one is now a test.
+  - A trader posting scored 100% because its English text said *"a solid grasp of"*, read as the SOLID principles.
+    `SOLID` now only counts in capitals.
+  - A brand manager posting showed up because it asked for English. General skills can't bring a posting in alone any more.
+  - An internship that fit my profile well didn't appear at all: its Georgian page only says "see the full text in English".
+    The tool now follows the `/en/` page.
+  - `Java` inside `JavaScript`, `SQL` inside `MySQL`, `Go` inside `Google`, the bank's `SWIFT` as the Swift language.
+- **Dates without a year.** A naive `date(today.year, ...)` would make every January deadline look expired in December,
+  so there are tests for year boundaries and 29 February.
 
 ## Notes
 
-This is a personal learning project. Once a day it reads the public listing page and the pages of
-new postings, waiting 5 seconds between requests as the site's `robots.txt` asks. Your `profile.toml` is git-ignored.
+A personal project. It only reads public pages, once a day, 5 seconds apart, as the site's `robots.txt` asks.
+Your `profile.toml`, the database and your match results stay on your machine (git-ignored).

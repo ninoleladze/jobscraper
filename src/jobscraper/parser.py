@@ -98,3 +98,31 @@ def parse_listing(html: str, today: date | None = None) -> list[Job]:
         if job is not None:
             jobs.setdefault(job.id, job)  # the same post can appear twice (VIP block)
     return list(jobs.values())
+
+
+def parse_detail(html: str) -> str | None:
+    """Return the plain-text description from a job page (`?view=jobs&id=...`).
+
+    The page has a table.dtable: the first rows (class "dtitle") hold title,
+    company and dates; the description is the first cell without that class.
+    Some postings are only an image or a PDF, so the text can be empty -> None.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find("table", class_="dtable")
+    if table is None:
+        return None
+    for cell in table.find_all("td"):
+        if "dtitle" in (cell.get("class") or []):
+            continue
+        for br in cell.find_all("br"):
+            br.replace_with("\n")
+        lines = [" ".join(line.split()) for line in cell.get_text().splitlines()]
+        text = "\n".join(line for line in lines if line)
+        return text or None
+    return None
+
+
+def points_to_english(description: str | None) -> bool:
+    """Some Georgian pages only say 'see the full text in English'; the real
+    text is then on the /en/ version of the same page."""
+    return bool(description) and len(description) < 400 and "ინგლისურ ენაზე" in description

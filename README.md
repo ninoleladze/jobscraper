@@ -3,8 +3,9 @@
 [![CI](https://github.com/ninoleladze/JobScraper/actions/workflows/ci.yml/badge.svg)](https://github.com/ninoleladze/JobScraper/actions/workflows/ci.yml)
 [![Daily scrape](https://github.com/ninoleladze/JobScraper/actions/workflows/scrape.yml/badge.svg)](https://github.com/ninoleladze/JobScraper/actions/workflows/scrape.yml)
 
-A small Python tool that collects job postings from [jobs.ge](https://jobs.ge), stores them in SQLite
-and lets you search them from the command line. A GitHub Actions job runs it every morning and
+A small Python tool that collects job postings from [jobs.ge](https://jobs.ge), stores them in SQLite,
+lets you search them from the command line and **ranks them against your own skill profile**, showing
+which requirements you meet and which you don't. A GitHub Actions job runs it every morning and
 commits a CSV of all open postings to [`data/jobs.csv`](data/jobs.csv).
 
 ```text
@@ -19,6 +20,24 @@ $ jobscraper search developer --salary
 
 *(example output; company and numbers are illustrative)*
 
+Matching against a profile (`profile.toml`):
+
+```text
+$ jobscraper match --top 2
+ 83%  Junior .NET Developer | Example LLC | until 2027-01-10 $$
+      + .NET, C#, Docker, English, PostgreSQL
+      - Kubernetes
+      ! asks for 2+ years of experience
+      https://jobs.ge/ge/?view=jobs&id=...
+
+ 67%  Backend Developer | Example Tech | until 2027-01-08
+      + C#, SQL
+      - Java
+      https://jobs.ge/ge/?view=jobs&id=...
+```
+
+*(example output; companies are illustrative)*
+
 ## Features
 
 - **Parser**: reads title, company, publish date, deadline and the "salary shown" / "new" badges
@@ -31,7 +50,19 @@ $ jobscraper search developer --salary
   retries network errors but never retries 4xx responses.
 - **Fails loudly**: if the page parses to 0 jobs (layout changed) the command exits with code 2,
   so the scheduled run shows up red instead of silently saving nothing.
-- **CLI**: `scrape`, `search` (keyword, `--salary`, `--all` for expired), `export` to CSV.
+- **Descriptions**: `details` opens each posting's page once and stores the text. Image-only postings
+  are marked as read too, so the same page is never downloaded twice.
+  When the Georgian page only says "full text in English", it reads the `/en/` version instead.
+  IT-looking postings whose text is just a link or an image are listed separately to check by hand.
+- **Profile matching**: a catalogue of ~60 skills, each with the ways it is written in postings in English
+  and Georgian (`C#`, `ASP.NET Core`, `პითონი`, `ინგლისური`, `პარსერი`...). Every posting gets
+  *matched* / *missing* skills and a score = matched ÷ mentioned. It also reads "N years of experience"
+  (`2 წლიანი გამოცდილება`, `3+ years`) and warns when that is above your `max_years`.
+  Word boundaries are handled carefully: `Java` ≠ `JavaScript`, `SQL` ≠ `MySQL`, `Go` ≠ `Google`,
+  and the bank's `SWIFT` is not the Swift language. General skills such as English or Excel count towards
+  the score but can't make a sales or finance posting show up on their own.
+- **CLI**: `scrape`, `details`, `match` (`--top`, `--min`), `search` (keyword, `--salary`, `--all`),
+  `skills`, `export` to CSV.
 
 ## Run it
 
@@ -43,8 +74,11 @@ pip install -e ".[dev]"
 jobscraper scrape               # download + store  (data/jobs.db)
 jobscraper search python        # search open postings
 jobscraper search --salary      # only postings that show a salary
+jobscraper details              # read descriptions (5 s per page, first run ~25 min)
+cp profile.example.toml profile.toml   # then list your own skills
+jobscraper match --top 10       # best matches first
 jobscraper export               # data/jobs.csv
-pytest                          # 26 tests
+pytest                          # 61 tests
 ```
 
 With Docker:
@@ -60,13 +94,14 @@ docker run --rm -v "$PWD/data:/app/data" jobscraper search python
 ```
 src/jobscraper/
   fetcher.py   requests + robots.txt + crawl delay + retries
-  parser.py    BeautifulSoup -> Job dataclass, Georgian date parsing
-  storage.py   SQLite schema, upsert, search, CSV export
+  parser.py    BeautifulSoup -> Job dataclass, Georgian dates, job page description
+  storage.py   SQLite schema (+ migration), upsert, search, CSV export
+  matcher.py   skill catalogue, profile, matched/missing, years of experience, ranking
   cli.py       argparse commands
-tests/         pytest: parser (against an HTML fixture), storage, fetcher (fake HTTP session)
+tests/         pytest: parser and job page (HTML fixtures), storage, matcher, fetcher (fake HTTP session)
 .github/workflows/
   ci.yml       ruff + pytest on Python 3.11 and 3.13
-  scrape.yml   daily cron; keeps the SQLite file in the Actions cache, commits data/jobs.csv
+  scrape.yml   daily cron: listing + new descriptions; SQLite kept in the Actions cache, commits data/jobs.csv
 ```
 
 The tests never touch the real site: the parser is tested against a hand-written HTML file with the same
@@ -84,8 +119,11 @@ I used AI tools while building this and checked their output myself. Things I ch
   look expired in December, so there are tests for year boundaries and 29 February.
 - The same posting appears twice on the real page (VIP block). The parser removes duplicates by ID, and so does the database.
 - I ran it against the live site and checked the database: 310 postings, no empty company, date or deadline fields.
+- For matching I chose a skill catalogue over sending postings to an AI model: it's free, fast, works offline,
+  and every result can be explained ("matched because the text says `ASP.NET Core`"). The false-positive cases
+  I found (`Java` inside `JavaScript`, `SWIFT` transfers, `Go` inside `Google`) are now tests.
 
 ## Notes
 
-This is a personal learning project. It makes one request (plus `robots.txt`) per run, once a day,
-and only reads the public listing page.
+This is a personal learning project. Once a day it reads the public listing page and the pages of
+new postings, waiting 5 seconds between requests as the site's `robots.txt` asks. Your `profile.toml` is git-ignored.

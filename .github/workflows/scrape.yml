@@ -33,6 +33,10 @@ jobs:
       - name: Scrape jobs.ge
         run: python -m jobscraper scrape --keyword python | tee new-python-jobs.txt
 
+      # New postings only; capped so one run stays under ~15 minutes.
+      - name: Read job descriptions
+        run: python -m jobscraper details --limit 150
+
       - name: Export open postings
         run: python -m jobscraper export
 

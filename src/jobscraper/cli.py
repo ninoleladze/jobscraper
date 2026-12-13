@@ -8,7 +8,8 @@ import sys
 from datetime import date
 
 from .fetcher import FetchError, PoliteFetcher
-from .parser import parse_listing
+from .matcher import SKILLS, Profile, rank, unreadable_it_jobs
+from .parser import BASE_URL, parse_detail, parse_listing, points_to_english
 from .storage import JobStore
 
 LISTING_URL = "https://jobs.ge/ge/"
@@ -36,6 +37,73 @@ def cmd_scrape(args: argparse.Namespace) -> int:
     for job in new:
         if keyword in job.title.lower():
             print(f"NEW  {job.title} | {job.company or '-'} | until {job.deadline or '?'} | {job.url}")
+    return 0
+
+
+def cmd_details(args: argparse.Namespace) -> int:
+    """Download the page of every open posting we haven't read yet."""
+    with JobStore(args.db) as store:
+        todo = store.missing_details(open_on=date.today(), limit=args.limit or None)
+        if not todo:
+            log.info("all open postings already have descriptions")
+            return 0
+        log.info("reading %d job pages (~%d min, the site asks for 5 s between requests)",
+                 len(todo), round(len(todo) * 5 / 60))
+        fetcher = PoliteFetcher()
+        failed = 0
+        for n, job_id in enumerate(todo, 1):
+            try:
+                text = parse_detail(fetcher.get(f"{BASE_URL}/ge/?view=jobs&id={job_id}"))
+                if points_to_english(text):
+                    text = parse_detail(fetcher.get(f"{BASE_URL}/en/?view=jobs&id={job_id}")) or text
+            except FetchError as e:
+                log.warning("%s", e)
+                failed += 1
+                continue
+            store.save_details(job_id, text)
+            if n % 25 == 0:
+                log.info("%d/%d", n, len(todo))
+        log.info("done: %d read, %d failed", len(todo) - failed, failed)
+    return 1 if failed == len(todo) else 0
+
+
+def cmd_match(args: argparse.Namespace) -> int:
+    try:
+        profile = Profile.load(args.profile)
+    except FileNotFoundError:
+        log.error("no %s - copy profile.example.toml to profile.toml and list your skills", args.profile)
+        return 1
+    with JobStore(args.db) as store:
+        rows = store.with_details(open_on=date.today())
+        unread = len(store.missing_details(open_on=date.today()))
+    matches = rank(rows, profile, min_score=args.min)
+    if args.top:
+        matches = matches[: args.top]
+
+    for m in matches:
+        salary = " $$" if m.has_salary else ""
+        print(f"{m.score:3d}%  {m.title} | {m.company or '-'} | until {m.deadline or '?'}{salary}")
+        print(f"      + {', '.join(m.matched)}")
+        if m.missing:
+            print(f"      - {', '.join(m.missing)}")
+        if m.too_senior:
+            print(f"      ! asks for {m.years}+ years of experience")
+        print(f"      {m.url}\n")
+    unclear = [r for r in unreadable_it_jobs(rows) if r["id"] not in {m.job_id for m in matches}]
+    if unclear:
+        print("Look like IT jobs, but the text is a link or an image - check them yourself:")
+        for r in unclear:
+            print(f"      {r['title']} | {r['company'] or '-'} | until {r['deadline'] or '?'}\n      {r['url']}")
+        print()
+    print(f"{len(matches)} matching posting(s) out of {len(rows)} read")
+    if unread:
+        print(f"({unread} open posting(s) not read yet - run `jobscraper details`)")
+    return 0
+
+
+def cmd_skills(args: argparse.Namespace) -> int:
+    for name in SKILLS:
+        print(name)
     return 0
 
 
@@ -72,6 +140,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--salary", action="store_true", help="only postings that show a salary")
     s.add_argument("--all", action="store_true", help="include expired postings")
     s.set_defaults(func=cmd_search)
+
+    s = sub.add_parser("details", help="read the description of postings not read yet")
+    s.add_argument("--limit", type=int, default=0, help="read at most N pages (0 = all)")
+    s.set_defaults(func=cmd_details)
+
+    s = sub.add_parser("match", help="postings that fit your profile, best first")
+    s.add_argument("--profile", default="profile.toml")
+    s.add_argument("--min", type=int, default=0, help="hide matches below this score (0-100)")
+    s.add_argument("--top", type=int, default=0, help="show only the best N")
+    s.set_defaults(func=cmd_match)
+
+    s = sub.add_parser("skills", help="list the skill names a profile can use")
+    s.set_defaults(func=cmd_skills)
 
     s = sub.add_parser("export", help="write open postings to CSV")
     s.add_argument("--out", default="data/jobs.csv")

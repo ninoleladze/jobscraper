@@ -1,0 +1,12 @@
+# Copy this file to profile.toml (it is git-ignored) and list your own skills.
+# Names must come from `jobscraper skills`.
+
+skills = [
+  "Python", "SQL", "PostgreSQL", "Git", "Docker", "Linux", "REST API", "English",
+]
+
+# Postings asking for more years of experience than this get a warning.
+max_years = 1
+
+# Hide postings whose title contains any of these words (case-insensitive).
+exclude_title_words = ["senior", "lead", "უფროსი"]

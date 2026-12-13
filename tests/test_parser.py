@@ -18,7 +18,7 @@ def test_parses_all_real_postings_once(listing_html):
 
 def test_reads_every_field(listing_html):
     job = by_id(parse_listing(listing_html, today=TODAY))[1001]
-    assert job.title == "დეველოპერი - Python / AI Automation"
+    assert job.title == "Data Analyst"
     assert job.company == "Example Data"
     assert job.published == date(2026, 12, 12)
     assert job.deadline == date(2027, 1, 12)  # January after December -> next year

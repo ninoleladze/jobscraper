@@ -8,14 +8,16 @@ and lets you search them from the command line. A GitHub Actions job runs it eve
 commits a CSV of all open postings to [`data/jobs.csv`](data/jobs.csv).
 
 ```text
-$ jobscraper scrape --keyword python
-INFO parsed 310 jobs, 310 new, 310 in database
-NEW  დეველოპერი - Python / AI Automation | იქსდატა | until 2027-01-12 | https://jobs.ge/ge/?view=jobs&id=774319
+$ jobscraper scrape --keyword developer
+INFO parsed 310 jobs, 12 new, 1544 in database
+NEW  Junior Backend Developer | Example LLC | until 2027-01-10 | https://jobs.ge/ge/?view=jobs&id=...
 
-$ jobscraper search python
-2027-01-12  $$  დეველოპერი - Python / AI Automation | იქსდატა
-            https://jobs.ge/ge/?view=jobs&id=774319
+$ jobscraper search developer --salary
+2027-01-10  $$  Junior Backend Developer | Example LLC
+            https://jobs.ge/ge/?view=jobs&id=...
 ```
+
+*(example output; company and numbers are illustrative)*
 
 ## Features
 
